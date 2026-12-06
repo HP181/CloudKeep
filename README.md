@@ -181,11 +181,6 @@ All operations live in [`lib/google-drive.ts`](lib/google-drive.ts) and run in t
 
 | Problem | Fix |
 |---|---|
-| `Invalid Redirect: cannot contain whitespace` | Remove leading/trailing spaces in the Cloud Console field; type the URI by hand. |
-| `Error 400: redirect_uri_mismatch` | The redirect URI must match exactly: scheme, host, port and path, with no trailing slash. Changes can take a few minutes to apply. |
-| `Error 403: access_denied`, *"has not completed the Google verification process"* | The app is in Testing: add your Google account under **Audience → Test users**. |
-| `invalid_client` | `GOOGLE_CLIENT_SECRET` belongs to a different OAuth client than `NEXT_PUBLIC_GOOGLE_CLIENT_ID`. Use the pair from the same client and restart the dev server. |
-| *"Google Drive is not configured on the server"* | One of the three env vars is missing. Set it in `.env.local` and restart `npm run dev`. |
 | You have to reconnect every 7 days | Refresh tokens issued to apps in **Testing** expire after 7 days. Click **Publish app** on the Audience page. |
 | Existing Drive files don't appear | Expected: the `drive.file` scope only shows items created by cloudkeep. |
 
