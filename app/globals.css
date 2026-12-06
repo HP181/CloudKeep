@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: #f5f8fc;
+  --color-foreground: #152944;
+  --color-primary: #3469e8;
+  --color-primary-hover: #2559d0;
+  --color-primary-foreground: #ffffff;
+  --color-primary-soft: #eef3ff;
+  --color-muted: #eef3fa;
+  --color-muted-foreground: #667991;
+  --color-subtle: #8998ab;
+  --color-border: #dce5f1;
+  --color-line: #e2eaf4;
+  --color-line-soft: #edf1f6;
+  --color-danger: #b4233c;
+  --color-danger-soft: #fdecef;
+  --shadow-card: 0 14px 40px rgba(33, 58, 95, 0.05);
+  --font-sans: "Geist", "Geist Fallback";
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-size: 14px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  button:focus-visible,
+  a:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+}
