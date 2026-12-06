@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronRight, Download, ExternalLink, File as FileGeneric, Folder, FolderPlus, HardDrive, Loader2, Pencil, RefreshCw, Trash2, X, Check } from 'lucide-react'
+import { ChevronRight, Download, Share2, Users, ExternalLink, File as FileGeneric, Folder, FolderPlus, HardDrive, Loader2, Pencil, RefreshCw, Trash2, X, Check } from 'lucide-react'
+import { ShareDialog } from './share-dialog'
 import { createFolder, DriveError, folderUrl, isFolder, listFolder, renameItem, trashItem, type DriveItem } from '@/lib/google-drive'
 
 export type Crumb = { id: string; name: string }
@@ -35,6 +36,7 @@ export function DriveBrowser({ getAccessToken, onAuthError, path, onNavigate, re
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
+  const [sharing, setSharing] = useState<DriveItem | null>(null)
   const requestId = useRef(0)
 
   const describe = useCallback((err: unknown, fallback: string) => {
@@ -177,7 +179,7 @@ export function DriveBrowser({ getAccessToken, onAuthError, path, onNavigate, re
                       {folderItem
                         ? <button className={ITEM_NAME} onClick={() => onNavigate([...path, { id: item.id, name: item.name }])} disabled={busy}>{item.name}</button>
                         : <a className={ITEM_NAME} href={item.webViewLink} target="_blank" rel="noreferrer">{item.name}</a>}
-                      <span className="text-[11px] text-subtle max-[600px]:hidden">{folderItem ? 'Folder' : formatBytes(Number(item.size ?? 0))} · {formatDate(item.modifiedTime)}</span>
+                      <span className="flex items-center gap-1 text-[11px] text-subtle max-[600px]:hidden">{item.shared && <><Users size={12} className="text-primary" aria-label="Shared"/> Shared ·</>} {folderItem ? 'Folder' : formatBytes(Number(item.size ?? 0))} · {formatDate(item.modifiedTime)}</span>
                     </div>
                   )}
 
@@ -191,6 +193,7 @@ export function DriveBrowser({ getAccessToken, onAuthError, path, onNavigate, re
                     <div className="flex shrink-0 items-center gap-0.5">
                       {!folderItem && item.webContentLink && <a className={ICON_ACTION} href={item.webContentLink} title="Download" aria-label={`Download ${item.name}`}><Download size={15}/></a>}
                       {item.webViewLink && <a className={ICON_ACTION} href={item.webViewLink} target="_blank" rel="noreferrer" title="Open in Google Drive" aria-label={`Open ${item.name} in Google Drive`}><ExternalLink size={15}/></a>}
+                      <button className={ICON_ACTION} title="Share" aria-label={`Share ${item.name}`} onClick={() => { setConfirmDelete(null); setRenaming(null); setSharing(item) }} disabled={!!pending}><Share2 size={15}/></button>
                       <button className={ICON_ACTION} title="Rename" aria-label={`Rename ${item.name}`} onClick={() => { setConfirmDelete(null); setRenaming({ id: item.id, name: item.name }) }} disabled={busy || !!pending}><Pencil size={15}/></button>
                       <button className={`${ICON_ACTION} enabled:hover:bg-danger-soft enabled:hover:text-danger`} title="Delete" aria-label={`Delete ${item.name}`} onClick={() => { setRenaming(null); setConfirmDelete(item.id) }} disabled={busy || !!pending}><Trash2 size={15}/></button>
                     </div>
@@ -200,6 +203,15 @@ export function DriveBrowser({ getAccessToken, onAuthError, path, onNavigate, re
             })}
           </ul>
         </>
+      )}
+      {sharing && (
+        <ShareDialog
+          item={sharing}
+          getAccessToken={getAccessToken}
+          onAuthError={onAuthError}
+          onNotice={onNotice}
+          onClose={changed => { setSharing(null); if (changed) load() }}
+        />
       )}
     </section>
   )

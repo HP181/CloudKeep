@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Cloud, ExternalLink, File as FileGeneric, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Files, FolderOpen, HardDrive, Images, Info, Loader2, LockKeyhole, LogOut, Plus, ShieldCheck, Sparkles, Upload, X } from 'lucide-react'
-import { DriveError, folderUrl, uploadFileToDrive } from '@/lib/google-drive'
+import { ArrowRight, Check, Cloud, FolderUp, ExternalLink, File as FileGeneric, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Files, FolderOpen, HardDrive, Images, Info, Loader2, LockKeyhole, LogOut, Plus, ShieldCheck, Sparkles, Upload, X } from 'lucide-react'
+import { DriveError, findOrCreateFolder, folderUrl, uploadFileToDrive } from '@/lib/google-drive'
+import { folderPaths, fromDataTransfer, fromFileList, pickedKey, type PickedFile } from '@/lib/picked-files'
 import { useDriveSession } from '@/lib/use-drive-session'
 import { DriveBrowser, type Crumb } from './drive-browser'
 
@@ -33,7 +34,7 @@ function FileTypeIcon({ file, size }: { file: File; size: number }) {
 const plural = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`
 
 type TransferState = {
-  status: 'idle' | 'uploading' | 'done' | 'cancelled'
+  status: 'idle' | 'preparing' | 'uploading' | 'done' | 'cancelled'
   completed: number
   failed: { name: string; reason: string }[]
   uploadedBytes: number
@@ -51,7 +52,9 @@ function formatBytes(bytes: number) {
 
 export function TransferWorkspace() {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [files, setFiles] = useState<File[]>([])
+  const folderInputRef = useRef<HTMLInputElement>(null)
+  const [canPickFolder, setCanPickFolder] = useState(false)
+  const [files, setFiles] = useState<PickedFile[]>([])
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
   const drive = useDriveSession()
@@ -59,9 +62,10 @@ export function TransferWorkspace() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [transfer, setTransfer] = useState<TransferState>(IDLE_TRANSFER)
   const abortRef = useRef<AbortController | null>(null)
-  const totalSize = files.reduce((total, file) => total + file.size, 0)
+  const totalSize = files.reduce((total, { file }) => total + file.size, 0)
+  const selectedFolders = folderPaths(files).length
   const connected = drive.status === 'connected'
-  const uploading = transfer.status === 'uploading'
+  const uploading = transfer.status === 'uploading' || transfer.status === 'preparing'
   const currentFolder = path[path.length - 1]
 
   // Show the result of the Google sign-in redirect, then clean the URL. Restore the last opened folder.
@@ -107,36 +111,56 @@ export function TransferWorkspace() {
     const controller = new AbortController()
     abortRef.current = controller
     setNotice('')
-    setTransfer({ ...IDLE_TRANSFER, status: 'uploading', totalBytes: totalSize, folder: target })
+    setTransfer({ ...IDLE_TRANSFER, status: 'preparing', totalBytes: totalSize, folder: target })
 
-    const uploaded = new Set<File>()
+    // Recreate the picked folder structure inside the target folder (parents first), reusing folders that already exist.
+    const folderIds = new Map<string, string>([['', target.id]])
+    try {
+      for (const path of folderPaths(queue)) {
+        if (controller.signal.aborted) break
+        const slash = path.lastIndexOf('/')
+        const parentId = folderIds.get(slash === -1 ? '' : path.slice(0, slash))!
+        const created = await findOrCreateFolder(await getAccessToken(), path.slice(slash + 1), parentId)
+        folderIds.set(path, created.id)
+      }
+    } catch (error) {
+      if (error instanceof DriveError && error.status === 401) onAuthError()
+      setTransfer(IDLE_TRANSFER)
+      setNotice(error instanceof Error ? `Could not create folders in Drive: ${error.message}` : 'Could not create folders in Drive.')
+      abortRef.current = null
+      return
+    }
+    setTransfer(current => ({ ...current, status: controller.signal.aborted ? 'cancelled' : 'uploading' }))
+
+    const uploaded = new Set<PickedFile>()
     let next = 0
     const worker = async () => {
       while (next < queue.length && !controller.signal.aborted) {
         const index = next++
-        const file = queue[index]
+        const picked = queue[index]
+        const { file } = picked
         try {
           // Fetch the token per file so long transfers keep working after the 1-hour access token expires.
           const accessToken = await getAccessToken()
-          await uploadFileToDrive(accessToken, file, target.id, loaded => {
+          await uploadFileToDrive(accessToken, file, folderIds.get(picked.dir) ?? target.id, loaded => {
             progress[index] = loaded
             const uploadedBytes = progress.reduce((a, b) => a + b, 0)
             setTransfer(current => ({ ...current, uploadedBytes }))
           }, controller.signal)
-          uploaded.add(file)
+          uploaded.add(picked)
           setTransfer(current => ({ ...current, completed: current.completed + 1 }))
         } catch (error) {
           if (controller.signal.aborted) return
           progress[index] = 0
           if (error instanceof DriveError && error.status === 401) { controller.abort(); onAuthError() }
-          setTransfer(current => ({ ...current, failed: [...current.failed, { name: file.name, reason: error instanceof Error ? error.message : 'Upload failed' }] }))
+          setTransfer(current => ({ ...current, failed: [...current.failed, { name: picked.dir ? `${picked.dir}/${file.name}` : file.name, reason: error instanceof Error ? error.message : 'Upload failed' }] }))
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, queue.length) }, worker))
 
     // Keep only files that did not make it, so the user can retry them.
-    setFiles(current => current.filter(file => !uploaded.has(file)))
+    setFiles(current => current.filter(picked => !uploaded.has(picked)))
     setTransfer(current => ({ ...current, status: controller.signal.aborted ? 'cancelled' : 'done' }))
     setRefreshKey(key => key + 1)
     abortRef.current = null
@@ -153,15 +177,35 @@ export function TransferWorkspace() {
       : <button className={className} onClick={drive.connect}>{label} <ArrowRight size={15}/></button>
   const percent = transfer.totalBytes ? Math.round((transfer.uploadedBytes / transfer.totalBytes) * 100) : 0
 
-  function addFiles(incoming: FileList | File[]) {
-    // Any file type is accepted. Folders dropped in (size 0, no type) are skipped.
-    const added = Array.from(incoming).filter(file => file.size > 0 || file.type !== '')
-    if (!added.length) {
-      setNotice('Those items could not be added. Drop files (not folders) to add them to your transfer.')
+  // Folder picking (webkitdirectory) has no per-pick item cap, unlike phone gallery pickers (often 500 items).
+  useEffect(() => {
+    const input = folderInputRef.current
+    if (input && 'webkitdirectory' in input) {
+      input.setAttribute('webkitdirectory', '')
+      setCanPickFolder(true)
+    }
+  }, [])
+
+  // Picks add up: each "Choose files" adds to the selection, and the same file picked twice is only kept once.
+  function addFiles(candidates: PickedFile[]) {
+    if (!candidates.length) {
+      setNotice('Those items could not be added. Pick files, or a folder that contains files.')
       return
     }
-    setFiles(current => [...current, ...added])
-    setNotice(`${plural(added.length)} added. Your selection stays on this device.`)
+    const seen = new Set(files.map(pickedKey))
+    const added = candidates.filter(picked => {
+      const key = pickedKey(picked)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    const skipped = candidates.length - added.length
+    if (added.length) setFiles(current => [...current, ...added])
+    const total = files.length + added.length
+    setNotice(
+      `${added.length ? `${plural(added.length)} added` : 'No new files added'}${skipped ? ` (${skipped} already selected)` : ''}. ` +
+      `${plural(total)} selected in total. Your phone's gallery may limit each pick to about 500 items, so tap “Add more files” as often as you need.`,
+    )
   }
 
   return (
@@ -207,34 +251,45 @@ export function TransferWorkspace() {
               className={`flex min-h-[249px] flex-col items-center justify-center rounded-xl border-[1.5px] border-dashed p-5 text-center ${dragging ? 'border-primary bg-primary-soft' : 'border-[#b7c9e7] bg-[#f8faff]'}`}
               onDragOver={event => { event.preventDefault(); setDragging(true) }}
               onDragLeave={() => setDragging(false)}
-              onDrop={event => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }}
+              onDrop={event => {
+                event.preventDefault()
+                setDragging(false)
+                if (uploading) return
+                setNotice('Reading dropped files…')
+                fromDataTransfer(event.dataTransfer).then(addFiles).catch(() => setNotice('Some dropped items could not be read. Try “Choose folder” instead.'))
+              }}
             >
               <div className="relative mb-2 h-[58px] w-[76px]">
                 <span className="absolute top-[5px] left-[6px] grid h-[45px] w-[49px] -rotate-12 place-items-center rounded-[9px] bg-[#dce8ff] text-[#8da9eb]"><Files size={25}/></span>
                 <span className="absolute top-[5px] right-[7px] grid h-[45px] w-[49px] rotate-[9deg] place-items-center rounded-[9px] border border-border bg-white text-primary shadow-[0_4px_12px_rgba(39,77,150,0.1)]"><FileText size={28}/></span>
                 <span className="absolute right-0 bottom-[2px] grid size-[25px] place-items-center rounded-full border-2 border-[#f8faff] bg-primary text-white"><Plus size={15}/></span>
               </div>
-              <h3 className="mt-[3px] mb-[5px] text-[16px] tracking-[-0.3px]">Drop your files here</h3>
+              <h3 className="mt-[3px] mb-[5px] text-[16px] tracking-[-0.3px]">Drop your files or folders here</h3>
               <p className="mb-4 text-[12px] text-muted-foreground">or choose them from your device</p>
-              <input ref={inputRef} type="file" multiple className="sr-only" aria-label="Choose files" onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }}/>
-              <button className={PRIMARY_BUTTON} onClick={() => inputRef.current?.click()}><Plus size={17}/> Choose files</button>
+              <input ref={inputRef} type="file" multiple className="sr-only" aria-label="Choose files" onChange={event => { if (event.target.files) addFiles(fromFileList(event.target.files)); event.target.value = '' }}/>
+              <input ref={folderInputRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event => { if (event.target.files) addFiles(fromFileList(event.target.files)); event.target.value = '' }}/>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button className={PRIMARY_BUTTON} onClick={() => inputRef.current?.click()} disabled={uploading}><Plus size={17}/> {files.length ? 'Add more files' : 'Choose files'}</button>
+                {canPickFolder && <button className="inline-flex items-center gap-[7px] rounded-lg border border-border bg-white px-[18px] py-[11px] text-[12px] font-bold text-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-60" onClick={() => folderInputRef.current?.click()} disabled={uploading}><FolderUp size={17}/> {files.length ? 'Add a folder' : 'Upload a folder'}</button>}
+              </div>
               <span className="mt-3 text-[11px] text-subtle">Photos, videos, documents, PDFs &amp; any other file type</span>
+              <span className="mt-1 max-w-[360px] text-[11px] leading-[1.5] text-subtle">No limit on how many: picks add up. Phone galleries cap each pick at ~500, so tap again for more, or pick from the <strong>Files</strong> app or upload a whole folder. Folders keep their structure in Drive.</span>
             </div>
 
             {files.length > 0 && (
               <div className="mt-[14px] rounded-[10px] border border-line p-[14px]">
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-1">
-                    <strong className="text-[13px]">{plural(files.length)} selected</strong>
+                    <strong className="text-[13px]">{plural(files.length)} selected{selectedFolders ? ` in ${selectedFolders} ${selectedFolders === 1 ? 'folder' : 'folders'}` : ''}</strong>
                     <span className="text-[11px] text-subtle">{formatBytes(totalSize)} total</span>
                   </div>
                   <button className={TEXT_BUTTON} disabled={uploading} onClick={() => { setFiles([]); setNotice('Selection cleared.') }}>Clear all</button>
                 </div>
                 <ul className="mt-3">
-                  {files.slice(0, 5).map((file, index) => (
-                    <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-[9px] py-1.5">
+                  {files.slice(0, 5).map(({ file, dir }, index) => (
+                    <li key={`${dir}/${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-[9px] py-1.5">
                       <span className="text-primary"><FileTypeIcon file={file} size={16}/></span>
-                      <span className="flex-1 truncate text-[12px]">{file.name}</span>
+                      <span className="flex-1 truncate text-[12px]" title={dir ? `${dir}/${file.name}` : file.name}>{dir && <span className="text-subtle">{dir}/</span>}{file.name}</span>
                       <span className="text-[11px] text-subtle">{formatBytes(file.size)}</span>
                       <button className={TEXT_BUTTON} aria-label={`Remove ${file.name}`} disabled={uploading} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={15}/></button>
                     </li>
@@ -258,7 +313,7 @@ export function TransferWorkspace() {
             {transfer.status !== 'idle' && (
               <div className="mb-[18px] rounded-[10px] border border-line p-[14px]" aria-live="polite">
                 <div className="flex items-center justify-between gap-2.5">
-                  <strong className="text-[13px]">{uploading ? 'Uploading to Google Drive…' : transfer.status === 'cancelled' ? 'Transfer cancelled' : transfer.failed.length ? 'Transfer finished with some errors' : `All done! Your files are in “${transfer.folder?.name}”.`}</strong>
+                  <strong className="text-[13px]">{transfer.status === 'preparing' ? 'Creating folders in Google Drive…' : uploading ? 'Uploading to Google Drive…' : transfer.status === 'cancelled' ? 'Transfer cancelled' : transfer.failed.length ? 'Transfer finished with some errors' : `All done! Your files are in “${transfer.folder?.name}”.`}</strong>
                   <span className="text-[11px] text-subtle">{transfer.completed} uploaded{transfer.failed.length ? ` · ${transfer.failed.length} failed` : ''} · {percent}%</span>
                 </div>
                 <div className="my-2.5 h-2 overflow-hidden rounded-full bg-primary-soft"><div className="h-full rounded-full bg-primary transition-[width] duration-200 ease-[ease]" style={{ width: `${percent}%` }}/></div>
@@ -325,7 +380,7 @@ export function TransferWorkspace() {
 const CARD = 'rounded-2xl border border-line bg-white shadow-card'
 const SMALL_LABEL = 'font-extrabold tracking-[1.3px] text-primary'
 const ICON_TILE = 'grid size-[42px] shrink-0 place-items-center rounded-[11px] bg-primary-soft text-primary'
-const PRIMARY_BUTTON = 'inline-flex items-center gap-[7px] rounded-lg bg-primary px-[18px] py-[11px] text-[12px] font-bold text-white hover:bg-primary-hover'
+const PRIMARY_BUTTON = 'inline-flex items-center gap-[7px] rounded-lg bg-primary px-[18px] py-[11px] text-[12px] font-bold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60'
 const TEXT_BUTTON = 'text-primary disabled:cursor-not-allowed disabled:opacity-60'
 const LINK_BUTTON = 'inline-flex items-center gap-[5px] text-[12px] font-bold text-primary no-underline'
 

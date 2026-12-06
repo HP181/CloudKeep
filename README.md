@@ -21,9 +21,11 @@ Drag, drop, connect, done. Large uploads, any file type, folder management, and 
 | | |
 |---|---|
 | 📁 **Any file type** | Photos, videos, PDFs, Word/Excel/PowerPoint, audio, archives. Each file gets an icon for its type. |
+| 📂 **Folder uploads** | Pick or drag in whole folders. Subfolders are recreated in Drive and existing Cloudkeep folders are reused. Hidden system files (`.thumbnails`, `.nomedia`) are skipped. |
 | 🚀 **Large uploads** | Uses Drive's resumable upload protocol, uploads 3 files at a time, and shows a live progress bar with a byte count. |
 | 🔐 **Stays connected** | OAuth 2.0 with a refresh token stored in an encrypted, httpOnly cookie. Reload the page and you're still connected. |
 | 🗂️ **Folders & files (CRUD)** | Browse folders with breadcrumbs, create folders, rename items, delete them (moved to the Drive trash), and open or download files. |
+| 🔗 **Sharing** | Share any file or folder: **Restricted** or **Anyone with the link** (Viewer / Commenter / Editor), add people by email (Google sends them the invite), change or remove access, copy the link, or **send the link by email** through your mail app or the device share menu. Emails you've shared with before are suggested. |
 | 🎯 **Upload where you are** | Files upload into whichever folder is open in the browser panel. The last opened folder is remembered. |
 | ♻️ **Retry failed files** | Failed uploads stay selected with the reason shown, so you can retry. Cancel works mid-transfer. |
 | 🔄 **Long transfers** | Access tokens are renewed automatically, so transfers longer than an hour keep going. |
@@ -155,6 +157,9 @@ All operations live in [`lib/google-drive.ts`](lib/google-drive.ts) and run in t
 | **Create:** upload a file | `uploadFileToDrive(token, file, folderId, onProgress)` | Resumable upload: `POST` to start a session, then `PUT` the bytes (XHR for progress) |
 | **Update:** rename | `renameItem(token, id, name)` | `PATCH /files/{id}` |
 | **Delete:** move to trash | `trashItem(token, id)` | `PATCH /files/{id}` with `{ trashed: true }` (restorable for 30 days) |
+| **Share:** who has access | `listPermissions(token, id)` | `GET /files/{id}/permissions` |
+| **Share:** add person / public link | `createPermission(token, id, …)` | `POST /files/{id}/permissions` (`type: user` sends Google's invite email; `type: anyone` creates a public link) |
+| **Share:** change role / remove | `updatePermission` / `deletePermission` | `PATCH` / `DELETE /files/{id}/permissions/{permissionId}` |
 
 ---
 
@@ -182,6 +187,7 @@ All operations live in [`lib/google-drive.ts`](lib/google-drive.ts) and run in t
 | Problem | Fix |
 |---|---|
 | You have to reconnect every 7 days | Refresh tokens issued to apps in **Testing** expire after 7 days. Click **Publish app** on the Audience page. |
+| The picker stops at ~500 items on a phone | That cap comes from the phone's gallery app, not cloudkeep. Picks add up, so tap **Add more files** again, or pick from the **Files** app or use **Choose folder**. |
 | Existing Drive files don't appear | Expected: the `drive.file` scope only shows items created by cloudkeep. |
 
 ---
