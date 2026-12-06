@@ -4,7 +4,7 @@
 
 **Move your photos, videos, documents and PDFs into your own Google Drive, without the hassle.**
 
-Drag, drop, connect, done. Large uploads, any file type, folder management, and a connection that stays active until you disconnect.
+Drag, drop, connect, done. Any file type, whole folders, no 500-item limit, folder management, sharing, and a connection that stays active until you disconnect.
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
@@ -22,10 +22,11 @@ Drag, drop, connect, done. Large uploads, any file type, folder management, and 
 |---|---|
 | 📁 **Any file type** | Photos, videos, PDFs, Word/Excel/PowerPoint, audio, archives. Each file gets an icon for its type. |
 | 📂 **Folder uploads** | Pick or drag in whole folders. Subfolders are recreated in Drive and existing Cloudkeep folders are reused. Hidden system files (`.thumbnails`, `.nomedia`) are skipped. |
+| ♾️ **No 500-item limit** | Picks add up: choose 500 from your phone's gallery, tap **Add more files**, repeat. The same file picked twice is only kept once. |
 | 🚀 **Large uploads** | Uses Drive's resumable upload protocol, uploads 3 files at a time, and shows a live progress bar with a byte count. |
 | 🔐 **Stays connected** | OAuth 2.0 with a refresh token stored in an encrypted, httpOnly cookie. Reload the page and you're still connected. |
 | 🗂️ **Folders & files (CRUD)** | Browse folders with breadcrumbs, create folders, rename items, delete them (moved to the Drive trash), and open or download files. |
-| 🔗 **Sharing** | Share any file or folder: **Restricted** or **Anyone with the link** (Viewer / Commenter / Editor), add people by email (Google sends them the invite), change or remove access, copy the link, or **send the link by email** through your mail app or the device share menu. Emails you've shared with before are suggested. |
+| 🔗 **Sharing** | Share any file or folder: **Restricted** or **Anyone with the link** (Viewer / Commenter / Editor), add people by email (Google sends them the invite), change or remove access, copy the link, or **send the link by email** through your mail app or the device share menu. Emails you've shared with before are suggested, and shared items get a 👥 **Shared** tag. |
 | 🎯 **Upload where you are** | Files upload into whichever folder is open in the browser panel. The last opened folder is remembered. |
 | ♻️ **Retry failed files** | Failed uploads stay selected with the reason shown, so you can retry. Cancel works mid-transfer. |
 | 🔄 **Long transfers** | Access tokens are renewed automatically, so transfers longer than an hour keep going. |
@@ -56,7 +57,7 @@ sequenceDiagram
     S-->>B: { accessToken, expiresAt, user }
 
     Note over B,D: Files never pass through the server
-    B->>D: List / create / rename / trash / resumable upload
+    B->>D: List / create / rename / trash / share / resumable upload
 ```
 
 - The **refresh token stays on the server side**, encrypted with AES-256-GCM inside an httpOnly cookie that page JavaScript can't read.
@@ -121,6 +122,19 @@ Open **http://localhost:3000**, click **Connect Drive**, and start uploading. �
 
 ---
 
+## 📖 Using cloudkeep
+
+1. **Connect Drive:** sign in with Google once. You stay connected across reloads until you click **Connected → Disconnect**.
+2. **Pick a destination:** in **Your Drive → Folders & files**, open (or create) the folder you want to upload into.
+3. **Add files:**
+   - **Choose files** / **Add more files**: pick from your device as many times as you need.
+   - **Upload a folder**: pick a whole folder; its subfolders come along.
+   - **Drag & drop** files or folders onto the drop area.
+4. **Upload:** click **Upload N files to “Folder”**, watch the progress, cancel any time, and retry anything that failed.
+5. **Manage & share:** rename, delete, download, or click **Share** to set link access, invite people, copy the link, or email it.
+
+---
+
 ## 🗂️ Project structure
 
 ```
@@ -136,10 +150,12 @@ Open **http://localhost:3000**, click **Connect Drive**, and start uploading. �
 │   └── page.tsx
 ├── components/
 │   ├── transfer-workspace.tsx  # Page UI: drop zone, selection, connect, upload progress
-│   └── drive-browser.tsx       # Folder & file manager (list, create, rename, trash)
+│   ├── drive-browser.tsx       # Folder & file manager (list, create, rename, trash)
+│   └── share-dialog.tsx        # Share dialog: link access, people, roles, email the link
 ├── lib/
 │   ├── google-drive.ts         # Drive REST calls + resumable upload with progress
 │   ├── use-drive-session.ts    # React hook: connection status, token caching & renewal
+│   ├── picked-files.ts         # Reads picked/dropped files & folders, keeps folder paths
 │   └── session.ts              # AES-256-GCM cookie sealing + Google config (server only)
 └── .env.local.example
 ```
@@ -154,6 +170,7 @@ All operations live in [`lib/google-drive.ts`](lib/google-drive.ts) and run in t
 |---|---|---|
 | **Read:** list a folder | `listFolder(token, folderId)` | `GET /files?q='<id>' in parents and trashed=false` (paginated) |
 | **Create:** new folder | `createFolder(token, name, parentId)` | `POST /files` with the folder MIME type |
+| **Create:** folder for an upload | `findOrCreateFolder(token, name, parentId)` | Searches for an existing Cloudkeep folder with that name, otherwise `POST /files` |
 | **Create:** upload a file | `uploadFileToDrive(token, file, folderId, onProgress)` | Resumable upload: `POST` to start a session, then `PUT` the bytes (XHR for progress) |
 | **Update:** rename | `renameItem(token, id, name)` | `PATCH /files/{id}` |
 | **Delete:** move to trash | `trashItem(token, id)` | `PATCH /files/{id}` with `{ trashed: true }` (restorable for 30 days) |
@@ -187,8 +204,17 @@ All operations live in [`lib/google-drive.ts`](lib/google-drive.ts) and run in t
 | Problem | Fix |
 |---|---|
 | You have to reconnect every 7 days | Refresh tokens issued to apps in **Testing** expire after 7 days. Click **Publish app** on the Audience page. |
-| The picker stops at ~500 items on a phone | That cap comes from the phone's gallery app, not cloudkeep. Picks add up, so tap **Add more files** again, or pick from the **Files** app or use **Choose folder**. |
+| The picker stops at ~500 items on a phone | That cap comes from the phone's gallery app, not cloudkeep. Picks add up, so tap **Add more files** again, or pick from the **Files** app or use **Upload a folder**. |
 | Existing Drive files don't appear | Expected: the `drive.file` scope only shows items created by cloudkeep. |
+
+---
+
+## ⚠️ Known limitations
+
+- **Only Cloudkeep's own items are visible.** With `drive.file`, files uploaded to Drive some other way don't show up in the panel.
+- **Phone gallery pickers cap each pick at ~500 items.** Pick again (picks add up), use the Files app, or upload a whole folder.
+- **"Compose email" opens your mail app** instead of sending directly, which avoids requesting the sensitive Gmail send permission.
+- **Uploads go through your device's connection**, so keep the tab open and prefer Wi-Fi for large transfers.
 
 ---
 
