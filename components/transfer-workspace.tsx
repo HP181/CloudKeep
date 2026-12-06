@@ -6,6 +6,7 @@ import { DriveError, findOrCreateFolder, folderUrl, uploadFileToDrive } from '@/
 import { folderPaths, fromDataTransfer, fromFileList, pickedKey, type PickedFile } from '@/lib/picked-files'
 import { useDriveSession } from '@/lib/use-drive-session'
 import { DriveBrowser, type Crumb } from './drive-browser'
+import { ProfileMenu } from './profile-menu'
 
 const UPLOAD_CONCURRENCY = 3
 const ROOT: Crumb = { id: 'root', name: 'My Drive' }
@@ -173,7 +174,7 @@ export function TransferWorkspace() {
   const connectButton = (className: string, label: string) => drive.status === 'loading'
     ? <button className={className} disabled><Loader2 size={15} className="animate-spin"/> Checking…</button>
     : connected
-      ? <button className={className} onClick={disconnectDrive} disabled={uploading} title="Disconnect Google Drive"><Check size={15}/> Connected <LogOut size={14}/></button>
+      ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f4ea] px-3 py-1.5 text-[12px] font-bold text-[#1e7e34]"><Check size={14}/> Connected</span>
       : <button className={className} onClick={drive.connect}>{label} <ArrowRight size={15}/></button>
   const percent = transfer.totalBytes ? Math.round((transfer.uploadedBytes / transfer.totalBytes) * 100) : 0
 
@@ -217,7 +218,9 @@ export function TransferWorkspace() {
         </a>
         <div className="flex items-center gap-7">
           <span className="flex items-center gap-[9px] text-[12px] font-semibold text-muted-foreground max-[760px]:hidden"><LockKeyhole size={14}/> Private by design</span>
-          {connectButton('flex items-center gap-[9px] rounded-lg border border-border bg-white px-3.5 py-2.5 text-[12px] font-bold text-foreground disabled:cursor-not-allowed disabled:opacity-60 max-[420px]:text-[11px]', 'Connect Drive')}
+          {connected
+            ? <ProfileMenu user={drive.user} disconnectDisabled={uploading} onDisconnect={disconnectDrive}/>
+            : connectButton('flex items-center gap-[9px] rounded-lg border border-border bg-white px-3.5 py-2.5 text-[12px] font-bold text-foreground transition-all duration-200 enabled:hover:border-primary/40 enabled:hover:bg-primary-soft enabled:hover:text-primary enabled:hover:shadow-[0_4px_14px_rgba(52,105,232,0.15)] disabled:cursor-not-allowed disabled:opacity-60 max-[420px]:text-[11px]', 'Connect Drive')}
         </div>
       </header>
 
@@ -295,7 +298,7 @@ export function TransferWorkspace() {
                 <strong className="text-[13px]">{connected ? 'Google Drive connected' : 'Connect Google Drive'}</strong>
                 <span className="text-[11px] text-subtle">{connected ? (drive.user?.email ? `${drive.user.name} · ${drive.user.email}` : 'Ready to receive your files') : 'Choose where your files go'}</span>
               </div>
-              {connectButton('inline-flex items-center gap-[7px] rounded-lg border border-border bg-white px-3 py-[9px] text-[12px] font-bold text-primary disabled:cursor-not-allowed disabled:opacity-60', 'Connect')}
+              {connectButton('inline-flex items-center gap-[7px] rounded-lg border border-border bg-white px-3 py-[9px] text-[12px] font-bold text-primary transition-all duration-200 enabled:hover:border-primary/40 enabled:hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-60', 'Connect')}
             </div>
 
             {connected && files.length > 0 && !uploading && <button className={`${PRIMARY_BUTTON} mb-[18px] w-full justify-center`} onClick={startTransfer}><Upload size={17}/> Upload {plural(files.length)} to “{currentFolder.name}”</button>}
