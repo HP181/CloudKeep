@@ -26,8 +26,10 @@ Drag, drop, connect, done. Any file type, whole folders, no 500-item limit, fold
 | 🚀 **Large uploads** | Uses Drive's resumable upload protocol, uploads 3 files at a time, and shows a live progress bar with a byte count. |
 | 🔐 **Stays connected** | OAuth 2.0 with a refresh token stored in an encrypted, httpOnly cookie. Reload the page and you're still connected. |
 | 🗂️ **Folders & files (CRUD)** | Browse folders with breadcrumbs, create folders, rename items, delete them (moved to the Drive trash), and open or download files. |
+| 🖼️ **List & grid views** | Switch between a detailed list and a grid of cards with **photo and video previews**. The choice is remembered, and the panel scrolls on its own. |
 | 🔗 **Sharing** | Share any file or folder: **Restricted** or **Anyone with the link** (Viewer / Commenter / Editor), add people by email (Google sends them the invite), change or remove access, copy the link, or **send the link by email** through your mail app or the device share menu. Emails you've shared with before are suggested, and shared items get a 👥 **Shared** tag. |
 | 🎯 **Upload where you are** | Files upload into whichever folder is open in the browser panel. The last opened folder is remembered. |
+| 📋 **Full selection list** | Every selected file is shown in a scrollable list with its folder path and size, and can be removed individually. It stays smooth with thousands of files. |
 | ♻️ **Retry failed files** | Failed uploads stay selected with the reason shown, so you can retry. Cancel works mid-transfer. |
 | 🔄 **Long transfers** | Access tokens are renewed automatically, so transfers longer than an hour keep going. |
 | 🛡️ **Minimal permissions** | Requests only the `drive.file` scope: the app can only see files it created. |
@@ -125,7 +127,7 @@ Open **http://localhost:3000**, click **Connect Drive**, and start uploading. �
 ## 📖 Using cloudkeep
 
 1. **Connect Drive:** sign in with Google once. You stay connected across reloads until you click **Connected → Disconnect**.
-2. **Pick a destination:** in **Your Drive → Folders & files**, open (or create) the folder you want to upload into.
+2. **Pick a destination:** in **Your Drive → Folders & files**, open (or create) the folder you want to upload into. Use the **List / Grid** switch to change how items are shown.
 3. **Add files:**
    - **Choose files** / **Add more files**: pick from your device as many times as you need.
    - **Upload a folder**: pick a whole folder; its subfolders come along.
@@ -150,7 +152,7 @@ Open **http://localhost:3000**, click **Connect Drive**, and start uploading. �
 │   └── page.tsx
 ├── components/
 │   ├── transfer-workspace.tsx  # Page UI: drop zone, selection, connect, upload progress
-│   ├── drive-browser.tsx       # Folder & file manager (list, create, rename, trash)
+│   ├── drive-browser.tsx       # Folder & file manager: list/grid views, create, rename, trash
 │   └── share-dialog.tsx        # Share dialog: link access, people, roles, email the link
 ├── lib/
 │   ├── google-drive.ts         # Drive REST calls + resumable upload with progress

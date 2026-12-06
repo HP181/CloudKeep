@@ -285,17 +285,7 @@ export function TransferWorkspace() {
                   </div>
                   <button className={TEXT_BUTTON} disabled={uploading} onClick={() => { setFiles([]); setNotice('Selection cleared.') }}>Clear all</button>
                 </div>
-                <ul className="mt-3">
-                  {files.slice(0, 5).map(({ file, dir }, index) => (
-                    <li key={`${dir}/${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-[9px] py-1.5">
-                      <span className="text-primary"><FileTypeIcon file={file} size={16}/></span>
-                      <span className="flex-1 truncate text-[12px]" title={dir ? `${dir}/${file.name}` : file.name}>{dir && <span className="text-subtle">{dir}/</span>}{file.name}</span>
-                      <span className="text-[11px] text-subtle">{formatBytes(file.size)}</span>
-                      <button className={TEXT_BUTTON} aria-label={`Remove ${file.name}`} disabled={uploading} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={15}/></button>
-                    </li>
-                  ))}
-                </ul>
-                {files.length > 5 && <p className="mt-2 text-[11px] text-subtle">And {plural(files.length - 5)} more ready to transfer</p>}
+                <SelectedList files={files} disabled={uploading} onRemove={index => setFiles(current => current.filter((_, i) => i !== index))}/>
               </div>
             )}
 
@@ -383,6 +373,41 @@ const ICON_TILE = 'grid size-[42px] shrink-0 place-items-center rounded-[11px] b
 const PRIMARY_BUTTON = 'inline-flex items-center gap-[7px] rounded-lg bg-primary px-[18px] py-[11px] text-[12px] font-bold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60'
 const TEXT_BUTTON = 'text-primary disabled:cursor-not-allowed disabled:opacity-60'
 const LINK_BUTTON = 'inline-flex items-center gap-[5px] text-[12px] font-bold text-primary no-underline'
+
+const ROW_HEIGHT = 36
+const LIST_HEIGHT = 288 // 8 rows visible; the rest scrolls
+
+/** Scrollable list of selected files. Only the rows in view are rendered, so thousands of files stay smooth. */
+function SelectedList({ files, disabled, onRemove }: { files: PickedFile[]; disabled: boolean; onRemove: (index: number) => void }) {
+  const [scrollTop, setScrollTop] = useState(0)
+  const height = Math.min(files.length * ROW_HEIGHT, LIST_HEIGHT)
+  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 4)
+  const last = Math.min(files.length, Math.ceil((scrollTop + LIST_HEIGHT) / ROW_HEIGHT) + 4)
+
+  return (
+    <div
+      className="mt-3 overflow-y-auto overscroll-contain rounded-lg border border-line-soft [scrollbar-color:#c5d3e8_transparent] [scrollbar-width:thin]"
+      style={{ height }}
+      onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
+      tabIndex={0}
+      aria-label="Selected files"
+    >
+      <ul className="relative" style={{ height: files.length * ROW_HEIGHT }}>
+        {files.slice(first, last).map(({ file, dir }, offset) => {
+          const index = first + offset
+          return (
+            <li key={`${dir}/${file.name}-${file.lastModified}-${index}`} className="absolute inset-x-0 flex items-center gap-[9px] px-2.5" style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}>
+              <span className="text-primary"><FileTypeIcon file={file} size={16}/></span>
+              <span className="flex-1 truncate text-[12px]" title={dir ? `${dir}/${file.name}` : file.name}>{dir && <span className="text-subtle">{dir}/</span>}{file.name}</span>
+              <span className="text-[11px] text-subtle">{formatBytes(file.size)}</span>
+              <button className={TEXT_BUTTON} aria-label={`Remove ${file.name}`} disabled={disabled} onClick={() => onRemove(index)}><X size={15}/></button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
 
 function Step({ active, done, number, label }: { active: boolean; done: boolean; number: number; label: string }) {
   return (

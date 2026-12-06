@@ -3,7 +3,7 @@
 
 const API = 'https://www.googleapis.com/drive/v3'
 export const FOLDER_MIME = 'application/vnd.google-apps.folder'
-const ITEM_FIELDS = 'id,name,mimeType,size,modifiedTime,webViewLink,webContentLink,iconLink,shared'
+const ITEM_FIELDS = 'id,name,mimeType,size,modifiedTime,webViewLink,webContentLink,iconLink,thumbnailLink,shared'
 
 export type DriveItem = {
   id: string
@@ -15,6 +15,7 @@ export type DriveItem = {
   webContentLink?: string
   iconLink?: string
   shared?: boolean
+  thumbnailLink?: string
 }
 
 export class DriveError extends Error {
